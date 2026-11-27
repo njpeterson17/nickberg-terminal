@@ -151,7 +151,7 @@ def get_log_format() -> str:
 
 
 def setup_logging(
-    log_dir: str = "logs",
+    log_dir: str | None = None,
     verbose: bool = False,
     log_format: str | None = None,
     log_level: int | None = None,
@@ -160,12 +160,15 @@ def setup_logging(
     Setup logging configuration with support for JSON or text format.
 
     Args:
-        log_dir: Directory for log files (created if doesn't exist)
+        log_dir: Directory for log files (created if doesn't exist).
+            Defaults to $NICKBERG_LOG_DIR, else "logs".
         verbose: If True, sets level to DEBUG (overrides LOG_LEVEL env var)
         log_format: 'json' or 'text' (overrides LOG_FORMAT env var)
         log_level: Logging level (overrides LOG_LEVEL env var and verbose flag)
     """
-    Path(log_dir).mkdir(exist_ok=True)
+    if log_dir is None:
+        log_dir = os.environ.get("NICKBERG_LOG_DIR", "logs")
+    Path(log_dir).mkdir(parents=True, exist_ok=True)
 
     # Determine log level
     if log_level is not None:

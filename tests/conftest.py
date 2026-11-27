@@ -2,9 +2,22 @@
 Shared pytest fixtures for nickberg-terminal tests.
 """
 
+import atexit
+import os
+import shutil
+import tempfile
+
 import pytest
 from unittest.mock import MagicMock
 from datetime import datetime, timedelta
+
+# Keep the test run away from the real logs/ and data/nickberg.db.
+# Set at import time: web/app.py configures logging and opens its database
+# when it is imported, before any fixture runs.
+_TEST_SANDBOX = tempfile.mkdtemp(prefix="nickberg-tests-")
+atexit.register(shutil.rmtree, _TEST_SANDBOX, ignore_errors=True)
+os.environ["NICKBERG_LOG_DIR"] = os.path.join(_TEST_SANDBOX, "logs")
+os.environ["NICKBERG_DB_PATH"] = os.path.join(_TEST_SANDBOX, "data", "test.db")
 
 
 @pytest.fixture

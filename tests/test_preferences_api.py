@@ -53,7 +53,7 @@ def mock_database():
 
 
 @pytest.fixture
-def mock_config():
+def mock_config(tmp_path):
     """Create a mock configuration."""
     return {
         "database": {"path": "data/test.db"},
@@ -64,7 +64,7 @@ def mock_config():
         "patterns": {"volume_spike_threshold": 3.0, "min_articles_for_alert": 3},
         "alerts": {
             "console": True,
-            "file": {"enabled": True, "path": "logs/alerts.log"},
+            "file": {"enabled": True, "path": str(tmp_path / "alerts.log")},
             "telegram": {"enabled": False},
             "webhook": {"enabled": False},
         },

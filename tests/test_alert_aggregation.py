@@ -105,11 +105,11 @@ def base_config():
 
 
 @pytest.fixture
-def aggregation_config():
+def aggregation_config(tmp_path):
     """Configuration with aggregation enabled."""
     return {
         "console": True,
-        "file": {"enabled": True, "path": "logs/alerts.log"},
+        "file": {"enabled": True, "path": str(tmp_path / "alerts.log")},
         "telegram": {"enabled": False, "bot_token": "", "chat_id": ""},
         "webhook": {"enabled": False, "url": ""},
         "aggregation": {"enabled": True, "window_minutes": 30},
