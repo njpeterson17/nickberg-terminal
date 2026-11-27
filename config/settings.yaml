@@ -384,6 +384,20 @@ patterns:
   # Minimum articles to trigger alert
   min_articles_for_alert: 3
 
+  # Don't repeat the same alert type for a ticker within this many hours
+  # (a severity escalation, e.g. medium -> high, still alerts)
+  alert_cooldown_hours: 24
+
+  # Sentiment change (24h vs prior 24h) needed for a sentiment_shift alert.
+  # "Unusually positive/negative" (absolute) alerts only fire when there's no prior-day baseline.
+  sentiment_shift_threshold: 0.5
+
+  # "Burst" volume spike: min articles in 24h (and >=50% of the week's coverage)
+  burst_min_articles: 8
+
+  # Momentum: 3 consecutive rising days, newest day at least this many articles
+  momentum_min_daily_articles: 10
+
   # Time windows (hours)
   windows:
     short: 6      # 6 hours

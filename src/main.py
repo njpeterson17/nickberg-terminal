@@ -8,7 +8,7 @@ import json
 import yaml
 import logging
 import argparse
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -32,7 +32,7 @@ def record_last_scrape_time():
     """Record the timestamp of a successful scrape to a file"""
     try:
         LAST_SCRAPE_FILE.parent.mkdir(parents=True, exist_ok=True)
-        data = {"last_scrape": datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")}
+        data = {"last_scrape": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
         with open(LAST_SCRAPE_FILE, "w") as f:
             json.dump(data, f)
     except OSError as e:
@@ -47,7 +47,10 @@ class NickbergTerminal:
         self.config = self._load_config()
 
         # Initialize components
-        self.db = Database(self.config["database"]["path"])
+        self.db = Database(
+            self.config["database"]["path"],
+            alert_cooldown_hours=self.config["patterns"].get("alert_cooldown_hours", 24),
+        )
 
         # Merge database preferences with config file (database overrides config)
         self._merge_database_preferences()

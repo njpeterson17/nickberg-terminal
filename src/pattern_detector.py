@@ -73,7 +73,11 @@ class PatternDetector:
         # Thresholds
         self.volume_spike_threshold = config.get("volume_spike_threshold", 3.0)
         self.min_articles_for_alert = config.get("min_articles_for_alert", 3)
-        self.sentiment_threshold = 0.5
+        self.sentiment_threshold = config.get("sentiment_shift_threshold", 0.5)
+        # Burst = most of the week's coverage landing in 24h; needs a real article count
+        self.burst_min_articles = config.get("burst_min_articles", 8)
+        # Momentum = 3 rising days; newest day must have at least this many articles
+        self.momentum_min_daily = config.get("momentum_min_daily_articles", 10)
 
         # Sentiment analyzer
         sentiment_config = config.get("sentiment_keywords", {})
@@ -348,7 +352,7 @@ class PatternDetector:
                     )
 
         # Check for concentrated burst (many articles in short window)
-        if count_24h >= 5 and count_24h >= count_7d * 0.5:
+        if count_24h >= self.burst_min_articles and count_24h >= count_7d * 0.5:
             # More than 50% of week's articles in last 24 hours
             return PatternAlert(
                 pattern_type="volume_spike",
@@ -412,7 +416,10 @@ class PatternDetector:
                     },
                 )
 
-        # Check for extremely positive/negative coverage even without baseline
+            # Had a baseline and no significant shift: steady coverage, not news
+            return None
+
+        # No baseline to compare against: flag only extreme coverage
         if avg_sentiment >= 0.6:
             return PatternAlert(
                 pattern_type="sentiment_shift",
@@ -464,7 +471,7 @@ class PatternDetector:
         if len(daily_counts) >= 3:
             # Check if last 3 days show increasing pattern
             recent = daily_counts[:3]
-            if recent[0] > recent[1] > recent[2] and recent[0] >= 2:
+            if recent[0] > recent[1] > recent[2] and recent[0] >= self.momentum_min_daily:
                 return PatternAlert(
                     pattern_type="momentum",
                     ticker=ticker,

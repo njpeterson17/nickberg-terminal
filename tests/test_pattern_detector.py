@@ -141,8 +141,8 @@ class TestPatternDetectorVolumeSpike:
         ]
 
         # Scenario: 6h count is low but 24h is >50% of 7d
-        # 6h=2 (not enough for spike), 24h=6, 7d=10 (60% burst)
-        volume_counts = [2, 6, 10]
+        # 6h=2 (not enough for spike), 24h=9 (>= burst_min_articles), 7d=15 (60% burst)
+        volume_counts = [2, 9, 15]
         momentum_counts = [10, 10, 10, 10, 10, 10, 10]
 
         mock_database.get_article_count_for_company.side_effect = volume_counts + momentum_counts
@@ -307,14 +307,10 @@ class TestPatternDetectorMomentum:
         ]
 
         # Volume counts (no spike)
-        volume_counts = [1, 2, 20]
+        volume_counts = [1, 2, 30]
 
-        # Cumulative counts showing increasing daily articles
-        # Day 0 (most recent): 6 articles (cumulative)
-        # Day 1: 10 cumulative -> daily = 10 - 6 = 4
-        # Day 2: 12 cumulative -> daily = 12 - 10 = 2
-        # Pattern: daily[0]=6, daily[1]=4, daily[2]=2 -> 6 > 4 > 2, so momentum!
-        momentum_counts = [6, 10, 12, 14, 16, 18, 20]
+        # Cumulative counts -> daily 12, 7, 3: rising, newest day >= momentum_min_daily (10)
+        momentum_counts = [12, 19, 22, 24, 26, 28, 30]
 
         mock_database.get_article_count_for_company.side_effect = volume_counts + momentum_counts
 
@@ -325,6 +321,21 @@ class TestPatternDetectorMomentum:
 
         momentum_alerts = [a for a in alerts if a.pattern_type == "momentum"]
         assert len(momentum_alerts) >= 1
+
+    def test_no_momentum_when_volume_too_low(self, mock_database, sample_config):
+        """Rising but tiny coverage (6 > 4 > 2 articles/day) is not momentum."""
+        mock_database.get_mention_counts.return_value = [
+            {"company_ticker": "AAPL", "company_name": "Apple", "count": 20}
+        ]
+        volume_counts = [1, 2, 20]
+        momentum_counts = [6, 10, 12, 14, 16, 18, 20]
+        mock_database.get_article_count_for_company.side_effect = volume_counts + momentum_counts
+
+        detector = PatternDetector(mock_database, sample_config)
+        with patch.object(detector, "_get_company_articles", return_value=[]):
+            alerts = detector.detect_all_patterns()
+
+        assert not [a for a in alerts if a.pattern_type == "momentum"]
 
     def test_no_momentum_when_decreasing(self, mock_database, sample_config):
         """Test no momentum alert when coverage is decreasing."""
@@ -595,3 +606,22 @@ class TestPatternDetectorIntegration:
         assert len(aapl_alerts) >= 1
         aapl_volume_alerts = [a for a in aapl_alerts if a.pattern_type == "volume_spike"]
         assert len(aapl_volume_alerts) >= 1
+
+
+class TestSentimentSteadyCoverage:
+    """Consistently positive coverage with a baseline should not alert every day."""
+
+    def test_steady_positive_with_baseline_no_alert(self, mock_database, sample_config):
+        detector = PatternDetector(mock_database, sample_config)
+        articles = [{"content": "x"}] * 4
+        with patch.object(detector, "_get_company_articles", side_effect=[articles, articles]), \
+             patch.object(detector.sentiment_analyzer, "analyze", return_value=0.8):
+            assert detector._detect_sentiment_shift("AAPL", "Apple") is None
+
+    def test_extreme_positive_without_baseline_alerts(self, mock_database, sample_config):
+        detector = PatternDetector(mock_database, sample_config)
+        articles = [{"content": "x"}] * 4
+        with patch.object(detector, "_get_company_articles", side_effect=[articles, []]), \
+             patch.object(detector.sentiment_analyzer, "analyze", return_value=0.8):
+            alert = detector._detect_sentiment_shift("AAPL", "Apple")
+        assert alert is not None and "Unusually positive" in alert.message

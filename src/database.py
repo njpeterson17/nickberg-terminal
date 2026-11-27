@@ -118,8 +118,13 @@ class Alert:
 
 
 class Database:
-    def __init__(self, db_path: str):
+    # Severity ranking used for duplicate suppression (an escalation is never suppressed)
+    _SEVERITY_RANK = {"low": 1, "medium": 2, "high": 3}
+
+    def __init__(self, db_path: str, alert_cooldown_hours: float = 24):
         self.db_path = Path(db_path)
+        # Same ticker + alert type won't re-alert within this window unless severity escalates
+        self.alert_cooldown_hours = alert_cooldown_hours
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.init_db()
         self._run_migrations()
@@ -606,6 +611,24 @@ class Database:
             logger.error("Error in batch mention save", extra={"error": str(e)})
             return 0
 
+    def _is_duplicate_alert(self, conn: sqlite3.Connection, alert: Alert) -> bool:
+        """True if an equal-or-higher severity alert for this ticker/type exists in the cooldown.
+
+        created_at is stored by SQLite in UTC, so the window is computed in SQL
+        rather than with Python's local datetime.now().
+        """
+        rows = conn.execute(
+            """
+            SELECT severity FROM alerts
+            WHERE alert_type = ?
+            AND company_ticker = ?
+            AND created_at > datetime('now', ?)
+            """,
+            (alert.alert_type, alert.company_ticker, f"-{self.alert_cooldown_hours} hours"),
+        ).fetchall()
+        new_rank = self._SEVERITY_RANK.get(alert.severity, 0)
+        return any(self._SEVERITY_RANK.get(r[0], 0) >= new_rank for r in rows)
+
     def save_alerts_batch(self, alerts: list[Alert]) -> list[int]:
         """
         Save multiple alerts in a single transaction, respecting duplicate suppression.
@@ -620,23 +643,11 @@ class Database:
             return []
 
         inserted_ids = []
-        one_hour_ago = datetime.now() - timedelta(hours=1)
 
         try:
             with self.transaction() as conn:
                 for alert in alerts:
-                    # Check for recent duplicate
-                    existing = conn.execute(
-                        """
-                        SELECT id FROM alerts
-                        WHERE alert_type = ?
-                        AND company_ticker = ?
-                        AND created_at > ?
-                        """,
-                        (alert.alert_type, alert.company_ticker, one_hour_ago),
-                    ).fetchone()
-
-                    if existing:
+                    if self._is_duplicate_alert(conn, alert):
                         continue
 
                     cursor = conn.execute(
@@ -671,22 +682,10 @@ class Database:
             return []
 
     def save_alert(self, alert: Alert) -> int | None:
-        """Save an alert, avoiding duplicates within 1 hour"""
+        """Save an alert, suppressing repeats within the cooldown window"""
         try:
             with self.get_connection() as conn:
-                # Check for similar recent alert
-                one_hour_ago = datetime.now() - timedelta(hours=1)
-                existing = conn.execute(
-                    """
-                    SELECT id FROM alerts 
-                    WHERE alert_type = ? 
-                    AND company_ticker = ? 
-                    AND created_at > ?
-                    """,
-                    (alert.alert_type, alert.company_ticker, one_hour_ago),
-                ).fetchone()
-
-                if existing:
+                if self._is_duplicate_alert(conn, alert):
                     logger.debug(
                         "Duplicate alert suppressed",
                         extra={"ticker": alert.company_ticker, "alert_type": alert.alert_type},

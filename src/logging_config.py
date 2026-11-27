@@ -9,6 +9,7 @@ Configure via environment variables:
 
 import json
 import logging
+import logging.handlers
 import os
 import sys
 from datetime import datetime, timezone, UTC
@@ -198,7 +199,10 @@ def setup_logging(
     root_logger.addHandler(console_handler)
 
     # File handler
-    file_handler = logging.FileHandler(f"{log_dir}/bot.log")
+    # Rotating file handler: caps bot.log at ~10 MB x 5 backups
+    file_handler = logging.handlers.RotatingFileHandler(
+        f"{log_dir}/bot.log", maxBytes=10 * 1024 * 1024, backupCount=5
+    )
     file_handler.setLevel(level)
     file_handler.setFormatter(formatter)
     root_logger.addHandler(file_handler)
